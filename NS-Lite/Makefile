@@ -175,7 +175,7 @@ $(OFILES_SOURCES) : $(HFILES)
 
 %.gba: %.elf
 	@$(OBJCOPY) -O binary $< $@
-	@gbafix $@ "-tLK MULTIMENU" "-cAGBJ" "-mLK" "-r0"
+	@gbafix $@ "-tNS LITE MENU" "-cAGBJ" "-mLK" "-r0"
 	@echo Done!
 
 #---------------------------------------------------------------------------------------
