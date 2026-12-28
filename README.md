@@ -67,20 +67,14 @@ Actual mGBA captures of the released menus, using demonstration titles and origi
 | LK | LK Waterline |
 |---|---|
 | ![LK with bilingual demo titles](previews/lk.png) | ![LK Waterline classic list interface](previews/lk-wl.png) |
-| **NS (Light / EN)** | **NS (Dark / ZH)** |
+| **NS (Light)** | **NS (Dark)** |
 | ![NS English interface with demo covers](previews/ns-en.png) | ![NS dark mode Chinese interface with demo covers](previews/ns-dark.png) |
-| **NS Lite (Light / ZH)** | **NS Lite (Dark / ZH)** |
+| **NS Lite (Light)** | **NS Lite (Dark)** |
 | ![NS Lite Chinese interface with covers](previews/ns-lite.png) | ![NS Lite dark mode Chinese interface with demo covers](previews/ns-lite-dark.png) |
-| **Nindows XP** | **Nindows 95** |
-| ![Nindows XP retro desktop Chinese interface with demo covers](previews/nindows-xp.png) | ![Nindows 95 teal desktop Chinese interface with demo covers](previews/nindows-95.png) |
 
-**NS Chinese interface (Light)**
-
-<img src="previews/ns-zh.png" alt="NS Chinese interface with demo covers" width="480">
-
-**nacOS**
-
-<img src="previews/nacos.png" alt="nacOS Aqua desktop Chinese interface with demo covers" width="480">
+| Nindows XP | Nindows 95 | nacOS |
+|---|---|---|
+| ![Nindows XP retro desktop Chinese interface with demo covers](previews/nindows-xp.png) | ![Nindows 95 teal desktop Chinese interface with demo covers](previews/nindows-95.png) | ![nacOS Aqua desktop Chinese interface with demo covers](previews/nacos.png) |
 
 ## Acknowledgements
 

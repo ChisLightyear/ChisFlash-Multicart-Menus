@@ -55,20 +55,14 @@ LK 与 LK 水线版同时优化字体绘制和字形索引缓存，并在 VBlank
 | LK 菜单 | LK 水线菜单 |
 |---|---|
 | ![LK 菜单显示中英文演示条目](previews/lk.png) | ![LK 水线菜单的经典列表界面](previews/lk-wl.png) |
-| **NS 完整版（浅色/英文）** | **NS 完整版（暗黑/中文）** |
-| ![NS 英文界面与演示封面](previews/ns-en.png) | ![NS 暗黑模式中文界面与演示封面](previews/ns-dark.png) |
-| **精简 NS（浅色/中文）** | **精简 NS（暗黑/中文）** |
+| **NS 完整版（浅色）** | **NS 完整版（暗黑）** |
+| ![NS 中文界面与演示封面](previews/ns-zh.png) | ![NS 暗黑模式中文界面与演示封面](previews/ns-dark.png) |
+| **精简 NS（浅色）** | **精简 NS（暗黑）** |
 | ![精简 NS 中文界面与封面](previews/ns-lite.png) | ![精简 NS 暗黑模式中文界面与演示封面](previews/ns-lite-dark.png) |
-| **Nindows XP** | **Nindows 95** |
-| ![Nindows XP 中文桌面与演示封面](previews/nindows-xp.png) | ![Nindows 95 青绿中文桌面与演示封面](previews/nindows-95.png) |
 
-**NS 完整版（浅色/中文）**
-
-<img src="previews/ns-zh.png" alt="NS 中文界面与演示封面" width="480">
-
-**nacOS**
-
-<img src="previews/nacos.png" alt="nacOS Aqua 中文桌面与演示封面" width="480">
+| Nindows XP | Nindows 95 | nacOS |
+|---|---|---|
+| ![Nindows XP 中文桌面与演示封面](previews/nindows-xp.png) | ![Nindows 95 青绿中文桌面与演示封面](previews/nindows-95.png) | ![nacOS Aqua 中文桌面与演示封面](previews/nacos.png) |
 
 ## 鸣谢
 
