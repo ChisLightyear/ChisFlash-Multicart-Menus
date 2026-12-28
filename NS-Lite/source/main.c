@@ -105,6 +105,12 @@ static void LoadFlashStatusOrDefaults(u16 roms_total) {
 		sFlashStatus.last_boot_save_type = SRAM_NONE;
 		sFlashStatus.sram_bank_type = 0;
 	}
+	BOOL english = (sFlashStatus.settings_magic != MAGIC_MENU_SETTINGS)
+		|| ((sFlashStatus.settings_flags & MENU_SETTING_ENGLISH) != 0);
+	BOOL dark = (sFlashStatus.settings_magic == MAGIC_MENU_SETTINGS)
+		&& ((sFlashStatus.settings_flags & MENU_SETTING_DARK) != 0);
+	UiSetLanguage(english);
+	UiSetDarkMode(dark);
 }
 
 static void SetStatusText(char *ascii, u16 *unicode, const char *text, u8 *length) {
@@ -157,19 +163,19 @@ static UiStatusTone BuildStatusText(
 	if (boot_failed != 0) {
 		tone = UI_STATUS_ERROR;
 		if (boot_failed == BOOT_GAME_ERR_UNSUPPORTED_CART) {
-			SetStatusText(ascii, unicode, "不支持此卡带", length);
+			SetStatusText(ascii, unicode, UiLanguageText("不支持此卡带", "UNSUPPORTED CART"), length);
 		} else if (boot_failed == BOOT_GAME_ERR_MAPPER_NO_RESPONSE) {
-			SetStatusText(ascii, unicode, "映射器无响应", length);
+			SetStatusText(ascii, unicode, UiLanguageText("映射器无响应", "MAPPER ERROR"), length);
 		} else if (boot_failed == BOOT_GAME_ERR_WL_METADATA) {
-			SetStatusText(ascii, unicode, "缺少映射表", length);
+			SetStatusText(ascii, unicode, UiLanguageText("缺少映射表", "MAP MISSING"), length);
 		} else if (boot_failed == BOOT_GAME_ERR_WL_RECORD) {
-			SetStatusText(ascii, unicode, "映射记录无效", length);
+			SetStatusText(ascii, unicode, UiLanguageText("映射记录无效", "INVALID MAP"), length);
 		} else if (boot_failed == BOOT_GAME_ERR_IMAGE_METADATA) {
-			SetStatusText(ascii, unicode, "镜像信息错误", length);
+			SetStatusText(ascii, unicode, UiLanguageText("镜像信息错误", "IMAGE ERROR"), length);
 		} else if (boot_failed == BOOT_GAME_ERR_ENTRY_RANGE) {
-			SetStatusText(ascii, unicode, "游戏目录错误", length);
+			SetStatusText(ascii, unicode, UiLanguageText("游戏目录错误", "ENTRY ERROR"), length);
 		} else {
-			SetStatusText(ascii, unicode, "启动失败", length);
+			SetStatusText(ascii, unicode, UiLanguageText("启动失败", "LAUNCH ERROR"), length);
 		}
 	} else if (show_credits) {
 		snprintf(ascii, 64, "LK %s", BUILDTIME);
@@ -202,14 +208,14 @@ static UiStatusTone BuildStatusText(
 					(unsigned int)sItemConfig.rom_offset
 				);
 			} else {
-				snprintf(ascii, 64, "条目%03u 映射错误", (unsigned int)entry_slot);
+				snprintf(ascii, 64, UiLanguageText("条目%03u 映射错误", "E%03u MAP ERROR"), (unsigned int)entry_slot);
 				tone = UI_STATUS_ERROR;
 			}
 		}
 		memset(unicode, 0, 64 * sizeof(u16));
 		*length = Utf8ToUnicode(ascii, unicode, 64);
 	} else {
-		SetStatusText(ascii, unicode, "系统就绪", length);
+		SetStatusText(ascii, unicode, UiLanguageText("系统就绪", "SYSTEM READY"), length);
 	}
 
 	return tone;
@@ -243,8 +249,8 @@ int main(void) {
 
 	UiInitialize();
 	const CartridgeProfile *cartridge = CartridgeGetProfile();
-	if (cartridge->metadata_error) ShowFatalMenu("镜像信息错误");
-	if (cartridge->backend == CART_BACKEND_NONE || cartridge->flash_type == 0) ShowFatalMenu("卡带识别失败");
+	if (cartridge->metadata_error) ShowFatalMenu(UiLanguageText("镜像信息错误", "IMAGE ERROR"));
+	if (cartridge->backend == CART_BACKEND_NONE || cartridge->flash_type == 0) ShowFatalMenu(UiLanguageText("卡带识别失败", "CART ERROR"));
 	u16 image_entry_count = cartridge->entry_count;
 
 	scanKeys();
@@ -296,11 +302,10 @@ int main(void) {
 
 	LoadFlashStatusOrDefaults(roms_total);
 	if (roms_total == 0) {
-		view.empty_english = sFlashStatus.settings_magic != MAGIC_MENU_SETTINGS
-			|| (sFlashStatus.settings_flags & MENU_SETTING_ENGLISH) != 0;
+		view.empty_english = UiIsEnglish();
 		const char *hint = cartridge->backend == CART_BACKEND_AUSAR
-			? (view.empty_english ? "ADD GAMES VIA USB" : "请通过 USB 添加游戏")
-			: (view.empty_english ? "USE ROM BUILDER" : "请先用合卡器添加游戏");
+			? UiLanguageText("请通过 USB 添加游戏", "ADD GAMES VIA USB")
+			: UiLanguageText("请先用合卡器添加游戏", "USE ROM BUILDER");
 		SetStatusText(status_ascii, status_unicode, hint, &status_length);
 		view.status_length = status_length;
 		UiRenderMenu(&view);
@@ -390,7 +395,7 @@ int main(void) {
 
 			sFlashStatus.last_boot_menu_index = selected_index;
 			AudioShutdown();
-			SetStatusText(status_ascii, status_unicode, "正在加载", &status_length);
+			SetStatusText(status_ascii, status_unicode, UiLanguageText("正在加载", "LOADING"), &status_length);
 			view.status_length = status_length;
 			view.status_tone = UI_STATUS_BUSY;
 			UiRenderMenu(&view);
@@ -440,6 +445,32 @@ int main(void) {
 			AudioPlay(UI_SOUND_BACK);
 			UiFeedbackStart(&feedback, UI_FEEDBACK_BACK, 0);
 			pending_action = MENU_ACTION_RESET;
+			redraw = TRUE;
+		} else if (key_event & KEY_L) {
+			/* 与完整 NS 菜单及 Nindows XP 共用第 4 位语言标志，按 L 切换中英文并持久化。 */
+			if (sFlashStatus.settings_magic != MAGIC_MENU_SETTINGS) {
+				sFlashStatus.settings_magic = MAGIC_MENU_SETTINGS;
+				sFlashStatus.settings_flags = 0x1F;
+			}
+			sFlashStatus.settings_flags ^= MENU_SETTING_ENGLISH;
+			UiSetLanguage((sFlashStatus.settings_flags & MENU_SETTING_ENGLISH) != 0);
+			AudioShutdown();
+			FlashStoreStatus(sFlashStatus);
+			AudioInitialize();
+			AudioPlay(UI_SOUND_CONFIRM);
+			redraw = TRUE;
+		} else if (key_event & KEY_R) {
+			/* 与完整 NS 菜单共用第 5 位暗色标志，按 R 切换深浅色并写回 NOR 持久化。 */
+			if (sFlashStatus.settings_magic != MAGIC_MENU_SETTINGS) {
+				sFlashStatus.settings_magic = MAGIC_MENU_SETTINGS;
+				sFlashStatus.settings_flags = 0x1F;
+			}
+			sFlashStatus.settings_flags ^= MENU_SETTING_DARK;
+			UiSetDarkMode((sFlashStatus.settings_flags & MENU_SETTING_DARK) != 0);
+			AudioShutdown();
+			FlashStoreStatus(sFlashStatus);
+			AudioInitialize();
+			AudioPlay(UI_SOUND_CONFIRM);
 			redraw = TRUE;
 		} else if (navigation_event & KEY_LEFT) {
 			u16 previous_index = selected_index;

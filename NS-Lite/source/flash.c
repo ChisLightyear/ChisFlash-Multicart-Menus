@@ -212,6 +212,14 @@ BOOL CartridgeCanLaunch(ItemConfig config, u16 entry_slot)
 	return TRUE;
 }
 
+IWRAM_CODE void FlashStoreStatus(FlashStatus status)
+{
+	memset(data_buffer, 0, 0x1000);
+	memcpy(data_buffer, &status, sizeof(status));
+	FlashEraseSector(sCartridgeProfile.status_offset);
+	FlashWriteData(sCartridgeProfile.status_offset, 0x1000);
+}
+
 static const u32 sWlCrc32NibbleTable[16] =
 {
 	0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC,
@@ -315,7 +323,8 @@ static u8 ReadWlRomMapRecordInternal(u16 entry_slot, WlRomMapRecord *record)
     }
 
 	header = GetWlMappingHeader();
-	if (!IsWlMappingHeaderValid(header))
+	/* 复用初始化阶段已校验的映射表状态，避免调试态每次重绘重复扫描 128 KiB CRC32。 */
+	if (!sCartridgeProfile.wl_mapping_valid || !IsWlMappingHeaderStructureValid(header))
 		return BOOT_GAME_ERR_WL_METADATA;
 
 	record_offset = header->rom_map_record_offset + ((u32)entry_slot * header->rom_map_record_size);
@@ -791,10 +800,7 @@ IWRAM_CODE u8 BootGame(ItemConfig config, FlashStatus status, u16 entry_slot)
 		status.last_boot_save_index = config.save_index;
 		status.last_boot_save_type = config.save_type;
 	}
-	memset(data_buffer, 0, 0x1000);
-	memcpy(data_buffer, &status, sizeof(status));
-	FlashEraseSector(sCartridgeProfile.status_offset);
-	FlashWriteData(sCartridgeProfile.status_offset, 0x1000);
+	FlashStoreStatus(status);
 
 	REG_BLDCNT = 0x00FF;
 	for (u8 i = 0; i < 17; i++)
@@ -845,10 +851,7 @@ IWRAM_CODE u8 BootGame(ItemConfig config, FlashStatus status, u16 entry_slot)
 	{
 		SRAMBankDetectType();
 		status.sram_bank_type = sram_bank_type;
-		memset(data_buffer, 0, 0x1000);
-		memcpy(data_buffer, &status, sizeof(status));
-		FlashEraseSector(sCartridgeProfile.status_offset);
-		FlashWriteData(sCartridgeProfile.status_offset, 0x1000);
+		FlashStoreStatus(status);
 	}
 	else
 	{

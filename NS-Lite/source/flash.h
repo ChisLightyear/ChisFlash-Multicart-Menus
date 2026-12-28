@@ -17,6 +17,7 @@ Author: Lesserkuma (github.com/lesserkuma), ZaindORp (github.com/orzgithub)
 #define MAGIC_FLASH_STATUS 0x414D554B
 #define MAGIC_MENU_SETTINGS 0x53
 #define MENU_SETTING_ENGLISH (1 << 4)
+#define MENU_SETTING_DARK    (1 << 5)
 
 typedef enum BootGameError_
 {
@@ -51,6 +52,7 @@ IWRAM_CODE void FlashDetectType(void);
 IWRAM_CODE void FlashEraseSector(u32 address);
 IWRAM_CODE void FlashWriteData(u32 address, u32 length);
 BOOL ReadWlRomMapRecord(u16 entry_slot, WlRomMapRecord *record);
+IWRAM_CODE void FlashStoreStatus(FlashStatus status);
 IWRAM_CODE u8 BootGame(ItemConfig config, FlashStatus status, u16 entry_slot);
 
 #endif

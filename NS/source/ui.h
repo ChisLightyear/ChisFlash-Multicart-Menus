@@ -95,6 +95,8 @@ typedef struct UiToolView_
 
 void UiInitialize(void);
 void UiSetLanguage(BOOL english);
+void UiSetDarkMode(BOOL dark);
+BOOL UiIsDarkMode(void);
 const char *UiLanguageText(const char *chinese, const char *english);
 void UiMotionInitialize(UiMenuMotion *motion, u16 selected_index, u16 roms_total);
 void UiMotionSelect(UiMenuMotion *motion, u16 previous_index, u16 selected_index, u16 roms_total, s8 direction, BOOL page_jump);

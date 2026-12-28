@@ -10,9 +10,15 @@
 #include "nor_info.h"
 
 static BOOL sUiEnglish;
+static BOOL sUiDarkMode;
+static BOOL sThemePaletteDirty = TRUE;
 
 void UiSetLanguage(BOOL english) {
 	sUiEnglish = english;
+}
+
+BOOL UiIsDarkMode(void) {
+	return sUiDarkMode;
 }
 
 const char *UiLanguageText(const char *chinese, const char *english) {
@@ -23,7 +29,8 @@ const char *UiLanguageText(const char *chinese, const char *english) {
 #define UI_PAGE_1 ((volatile u16 *)((u8 *)AGB_VRAM + 0xA000))
 
 #define UI_COLOR_BACKGROUND 0
-#define UI_COLOR_SURFACE 1
+/* 调色板索引 1 硬编码为封面纯白像素，严禁随主题变动。 */
+#define UI_COLOR_COVER_WHITE 1
 #define UI_COLOR_DIVIDER 2
 #define UI_COLOR_SHADOW 3
 #define UI_COLOR_SELECTION 4
@@ -39,6 +46,10 @@ const char *UiLanguageText(const char *chinese, const char *english) {
 #define UI_COLOR_ICON_BLUE_SOFT 14
 #define UI_COLOR_ICON_DARK_SOFT 15
 #define UI_COLOR_CARD_FIRST 16
+#define UI_COLOR_SURFACE 24
+#define UI_COLOR_SLEEP_BG 25
+#define UI_COLOR_SLEEP_MOON 26
+#define UI_COLOR_INK_DARK 27
 #define UI_COLOR_TEXT_LIGHT 244
 #define UI_COLOR_TEXT_DARK 254
 
@@ -327,8 +338,12 @@ IWRAM_CODE ARM_CODE static void UiDrawAntialiasedRoundedOutline(
 }
 
 IWRAM_CODE ARM_CODE static void UiTintTextRect(volatile u16 *buffer, s16 x, s16 y, s16 width, s16 height, u8 color) {
-	for (s16 row = y; row < y + height; row++) {
-		for (s16 col = x; col < x + width; col++) {
+	s16 x0 = x < 0 ? 0 : x;
+	s16 y0 = y < 0 ? 0 : y;
+	s16 x1 = x + width > SCREEN_WIDTH ? SCREEN_WIDTH : x + width;
+	s16 y1 = y + height > SCREEN_HEIGHT ? SCREEN_HEIGHT : y + height;
+	for (s16 row = y0; row < y1; row++) {
+		for (s16 col = x0; col < x1; col++) {
 			u16 offset = (row * SCREEN_WIDTH + col) >> 1;
 			u16 pair = buffer[offset];
 			u8 pixel = (col & 1) ? pair >> 8 : pair & 0xFF;
@@ -592,6 +607,15 @@ static void UiBuildLatinCardTitle(const ItemConfig *item, UiCardTitleLayout *lay
 
 static void UiBuildCardTitleCache(UiCardTitleCache *cache, u32 key, const ItemConfig *item, BOOL light_text) {
 	UiCardTitleLayout layout = { 0 };
+	ItemConfig clean_item = *item;
+	u8 eff_len = 0;
+	u8 max_len = clean_item.title_length < 0x30 ? clean_item.title_length : 0x30;
+	while (eff_len < max_len && clean_item.title[eff_len] != 0 && clean_item.title[eff_len] != 0xFFFF) {
+		eff_len++;
+	}
+	clean_item.title_length = eff_len;
+	item = &clean_item;
+
 	memset(sCardTitleBitmap, 0, sizeof(sCardTitleBitmap));
 	cache->key = key;
 	cache->pixel_count = 0;
@@ -639,6 +663,10 @@ static void UiBuildCardTitleCache(UiCardTitleCache *cache, u32 key, const ItemCo
 	for (u16 position = 0; position < UI_CARD_PIXEL_COUNT; position++) {
 		u8 color = sCardTitleBitmap[position];
 		if (color == 0) continue;
+		/* 浅底卡片（橙/黄）使用固定深墨色槽位，暗黑模式下保持清晰可读。 */
+		if (!light_text && color >= 250 && color <= UI_COLOR_TEXT_DARK) {
+			color = UI_COLOR_INK_DARK;
+		}
 		u8 x = position % UI_CARD_WIDTH;
 		u8 y = position / UI_CARD_WIDTH;
 		cache->positions[cache->pixel_count] = x | ((u16)y << 8);
@@ -827,17 +855,17 @@ IWRAM_CODE ARM_CODE static void UiDrawFooterConsole(volatile u16 *buffer) {
 IWRAM_CODE ARM_CODE static void UiDrawFooterButton(volatile u16 *buffer, s16 center_x, char label) {
 	UiFillCircle(buffer, center_x, 153, 4, UI_COLOR_TEXT_DARK);
 	if (label == 'A') {
-		UiFillRect(buffer, center_x - 1, 151, 3, 1, UI_COLOR_SURFACE);
-		UiFillRect(buffer, center_x - 2, 152, 1, 3, UI_COLOR_SURFACE);
-		UiFillRect(buffer, center_x + 2, 152, 1, 3, UI_COLOR_SURFACE);
-		UiFillRect(buffer, center_x - 1, 153, 3, 1, UI_COLOR_SURFACE);
+		UiFillRect(buffer, center_x - 1, 151, 3, 1, UI_COLOR_BACKGROUND);
+		UiFillRect(buffer, center_x - 2, 152, 1, 3, UI_COLOR_BACKGROUND);
+		UiFillRect(buffer, center_x + 2, 152, 1, 3, UI_COLOR_BACKGROUND);
+		UiFillRect(buffer, center_x - 1, 153, 3, 1, UI_COLOR_BACKGROUND);
 	} else {
-		UiFillRect(buffer, center_x - 2, 150, 1, 6, UI_COLOR_SURFACE);
-		UiFillRect(buffer, center_x - 1, 151, 3, 1, UI_COLOR_SURFACE);
-		UiFillRect(buffer, center_x - 1, 153, 3, 1, UI_COLOR_SURFACE);
-		UiFillRect(buffer, center_x - 1, 155, 3, 1, UI_COLOR_SURFACE);
-		UiFillRect(buffer, center_x + 2, 152, 1, 1, UI_COLOR_SURFACE);
-		UiFillRect(buffer, center_x + 2, 154, 1, 1, UI_COLOR_SURFACE);
+		UiFillRect(buffer, center_x - 2, 150, 1, 6, UI_COLOR_BACKGROUND);
+		UiFillRect(buffer, center_x - 1, 151, 3, 1, UI_COLOR_BACKGROUND);
+		UiFillRect(buffer, center_x - 1, 153, 3, 1, UI_COLOR_BACKGROUND);
+		UiFillRect(buffer, center_x - 1, 155, 3, 1, UI_COLOR_BACKGROUND);
+		UiFillRect(buffer, center_x + 2, 152, 1, 1, UI_COLOR_BACKGROUND);
+		UiFillRect(buffer, center_x + 2, 154, 1, 1, UI_COLOR_BACKGROUND);
 	}
 }
 
@@ -947,8 +975,68 @@ IWRAM_CODE ARM_CODE static void UiDrawCard(volatile u16 *buffer, s16 x, u16 item
 	}
 }
 
+/* 按真实 Switch「基础白 / 基础黑」配色刷新 UI 调色板，不触碰索引 1 与封面区间 32..239。 */
+static void UiApplyThemePalette(BOOL dark) {
+	BG_PALETTE[UI_COLOR_COVER_WHITE] = RGB555(0xFF, 0xFF, 0xFF);
+	BG_PALETTE[UI_COLOR_SLEEP_BG] = RGB555(0x18, 0x1A, 0x1E);
+	BG_PALETTE[UI_COLOR_SLEEP_MOON] = RGB555(0xD8, 0xDB, 0xE0);
+	BG_PALETTE[UI_COLOR_INK_DARK] = RGB555(0x18, 0x1A, 0x1E);
+	BG_PALETTE[UI_COLOR_CHEESE_EDGE] = RGB555(0xD9, 0x91, 0x19);
+	BG_PALETTE[UI_COLOR_CHEESE] = RGB555(0xFF, 0xD9, 0x4A);
+	BG_PALETTE[UI_COLOR_CHEESE_HOLE] = RGB555(0xC9, 0x78, 0x16);
+
+	if (dark) {
+		BG_PALETTE[UI_COLOR_BACKGROUND] = RGB555(0x28, 0x28, 0x28);
+		BG_PALETTE[UI_COLOR_SURFACE] = RGB555(0x40, 0x40, 0x40);
+		BG_PALETTE[UI_COLOR_DIVIDER] = RGB555(0x58, 0x58, 0x58);
+		BG_PALETTE[UI_COLOR_SHADOW] = RGB555(0x18, 0x18, 0x18);
+		BG_PALETTE[UI_COLOR_SELECTION] = RGB555(0x18, 0xE8, 0xD8);
+		BG_PALETTE[UI_COLOR_READY] = RGB555(0x48, 0xC8, 0x78);
+		BG_PALETTE[UI_COLOR_BUSY] = RGB555(0xF0, 0xC0, 0x48);
+		BG_PALETTE[UI_COLOR_ERROR] = RGB555(0xF8, 0x58, 0x68);
+		BG_PALETTE[UI_COLOR_TOOLBAR_EDGE_SOFT] = RGB555(0x38, 0x38, 0x38);
+		BG_PALETTE[UI_COLOR_ICON_RED_SOFT] = RGB555(0x98, 0x48, 0x50);
+		BG_PALETTE[UI_COLOR_ICON_YELLOW_SOFT] = RGB555(0x98, 0x80, 0x44);
+		BG_PALETTE[UI_COLOR_ICON_BLUE_SOFT] = RGB555(0x30, 0x90, 0x8C);
+		BG_PALETTE[UI_COLOR_ICON_DARK_SOFT] = RGB555(0x98, 0x98, 0x9E);
+		BG_PALETTE[250] = RGB555(0x88, 0x8C, 0x94);
+		BG_PALETTE[251] = RGB555(0xA8, 0xAC, 0xB4);
+		BG_PALETTE[252] = RGB555(0xC8, 0xCC, 0xD2);
+		BG_PALETTE[253] = RGB555(0xE4, 0xE6, 0xEA);
+		BG_PALETTE[254] = RGB555(0xF8, 0xF8, 0xFA);
+		BG_PALETTE[255] = RGB555(0x28, 0x28, 0x28);
+	} else {
+		BG_PALETTE[UI_COLOR_BACKGROUND] = RGB555(0xF7, 0xF8, 0xFA);
+		BG_PALETTE[UI_COLOR_SURFACE] = RGB555(0xFF, 0xFF, 0xFF);
+		BG_PALETTE[UI_COLOR_DIVIDER] = RGB555(0xD8, 0xDB, 0xE0);
+		BG_PALETTE[UI_COLOR_SHADOW] = RGB555(0xD9, 0xDC, 0xE2);
+		BG_PALETTE[UI_COLOR_SELECTION] = RGB555(0x18, 0x9A, 0xD3);
+		BG_PALETTE[UI_COLOR_READY] = RGB555(0x42, 0xA9, 0x6B);
+		BG_PALETTE[UI_COLOR_BUSY] = RGB555(0xE3, 0xB3, 0x41);
+		BG_PALETTE[UI_COLOR_ERROR] = RGB555(0xE7, 0x4C, 0x5B);
+		BG_PALETTE[UI_COLOR_TOOLBAR_EDGE_SOFT] = RGB555(0xEA, 0xEC, 0xF0);
+		BG_PALETTE[UI_COLOR_ICON_RED_SOFT] = RGB555(0xF3, 0xA2, 0xAA);
+		BG_PALETTE[UI_COLOR_ICON_YELLOW_SOFT] = RGB555(0xF1, 0xD8, 0x9A);
+		BG_PALETTE[UI_COLOR_ICON_BLUE_SOFT] = RGB555(0x86, 0xC8, 0xE4);
+		BG_PALETTE[UI_COLOR_ICON_DARK_SOFT] = RGB555(0x8D, 0x8F, 0x93);
+		BG_PALETTE[250] = RGB555(0x62, 0x66, 0x6D);
+		BG_PALETTE[251] = RGB555(0x4B, 0x4F, 0x56);
+		BG_PALETTE[252] = RGB555(0x35, 0x38, 0x3E);
+		BG_PALETTE[253] = RGB555(0x23, 0x25, 0x29);
+		BG_PALETTE[254] = RGB555(0x18, 0x1A, 0x1E);
+		BG_PALETTE[255] = RGB555(0xF7, 0xF8, 0xFA);
+	}
+}
+
+void UiSetDarkMode(BOOL dark) {
+	sUiDarkMode = dark ? TRUE : FALSE;
+	sThemePaletteDirty = TRUE;
+}
+
 void UiInitialize(void) {
 	SetMode(MODE_4 | BG2_ENABLE);
+	/* 初始化时同步默认语言，确保启动阶段错误提示遵循默认语言。 */
+	UiSetLanguage((MENU_SETTINGS_DEFAULT & MENU_SETTING_ENGLISH) != 0);
 	sCoverPack = NULL;
 	sCoverPackSize = 0;
 	memset(&sCoverHeader, 0, sizeof(sCoverHeader));
@@ -960,22 +1048,8 @@ void UiInitialize(void) {
 		for (unsigned i=32;i<212;++i) BG_PALETTE[i]=cover_rgb555(i);
 	}
 
-	BG_PALETTE[UI_COLOR_BACKGROUND] = RGB555(0xF7, 0xF8, 0xFA);
-	BG_PALETTE[UI_COLOR_SURFACE] = RGB555(0xFF, 0xFF, 0xFF);
-	BG_PALETTE[UI_COLOR_DIVIDER] = RGB555(0xD8, 0xDB, 0xE0);
-	BG_PALETTE[UI_COLOR_SHADOW] = RGB555(0xD9, 0xDC, 0xE2);
-	BG_PALETTE[UI_COLOR_SELECTION] = RGB555(0x18, 0x9A, 0xD3);
-	BG_PALETTE[UI_COLOR_READY] = RGB555(0x42, 0xA9, 0x6B);
-	BG_PALETTE[UI_COLOR_BUSY] = RGB555(0xE3, 0xB3, 0x41);
-	BG_PALETTE[UI_COLOR_ERROR] = RGB555(0xE7, 0x4C, 0x5B);
-	BG_PALETTE[UI_COLOR_CHEESE_EDGE] = RGB555(0xD9, 0x91, 0x19);
-	BG_PALETTE[UI_COLOR_CHEESE] = RGB555(0xFF, 0xD9, 0x4A);
-	BG_PALETTE[UI_COLOR_CHEESE_HOLE] = RGB555(0xC9, 0x78, 0x16);
-	BG_PALETTE[UI_COLOR_TOOLBAR_EDGE_SOFT] = RGB555(0xEA, 0xEC, 0xF0);
-	BG_PALETTE[UI_COLOR_ICON_RED_SOFT] = RGB555(0xF3, 0xA2, 0xAA);
-	BG_PALETTE[UI_COLOR_ICON_YELLOW_SOFT] = RGB555(0xF1, 0xD8, 0x9A);
-	BG_PALETTE[UI_COLOR_ICON_BLUE_SOFT] = RGB555(0x86, 0xC8, 0xE4);
-	BG_PALETTE[UI_COLOR_ICON_DARK_SOFT] = RGB555(0x8D, 0x8F, 0x93);
+	UiApplyThemePalette(sUiDarkMode);
+	sThemePaletteDirty = FALSE;
 
 	BG_PALETTE[UI_COLOR_CARD_FIRST + 0] = RGB555(0xE7, 0x4C, 0x5B);
 	BG_PALETTE[UI_COLOR_CARD_FIRST + 1] = RGB555(0xF0, 0x8C, 0x46);
@@ -986,12 +1060,6 @@ void UiInitialize(void) {
 	BG_PALETTE[UI_COLOR_CARD_FIRST + 6] = RGB555(0x8A, 0x5C, 0xC8);
 
 	for (u8 i = 240; i <= 244; i++) BG_PALETTE[i] = RGB555(0xFF, 0xFF, 0xFF);
-	BG_PALETTE[250] = RGB555(0x62, 0x66, 0x6D);
-	BG_PALETTE[251] = RGB555(0x4B, 0x4F, 0x56);
-	BG_PALETTE[252] = RGB555(0x35, 0x38, 0x3E);
-	BG_PALETTE[253] = RGB555(0x23, 0x25, 0x29);
-	BG_PALETTE[254] = RGB555(0x18, 0x1A, 0x1E);
-	BG_PALETTE[255] = RGB555(0xF7, 0xF8, 0xFA);
 
 	CoverTailTrailer trailer;
 	memcpy(&trailer, UI_COVER_ROM_BASE + UI_COVER_TAIL_TRAILER_OFFSET, sizeof(trailer));
@@ -1205,6 +1273,10 @@ IWRAM_CODE ARM_CODE void UiRenderMenu(const UiMenuView *view) {
 
 void UiPresent(void) {
 	REG_DISPCNT ^= 0x0010;
+	if (sThemePaletteDirty) {
+		UiApplyThemePalette(sUiDarkMode);
+		sThemePaletteDirty = FALSE;
+	}
 }
 
 static void UiDrawUtf8(volatile u16 *buffer, u8 x, u8 y, u8 align, const char *text) {
@@ -1332,7 +1404,7 @@ static void UiDrawCartridgeInfoPage(volatile u16 *buffer, const UiToolView *view
 		snprintf(value, sizeof(value), "%u KiB", (unsigned int)(cartridge->flash_sector_size >> 10));
 	else snprintf(value, sizeof(value), "%s", UiLanguageText("未知", "UNKNOWN"));
 	UiDrawCardInfoLine(buffer, 5, UiLanguageText("菜单扇区", "MENU SECTOR"), value);
-	const char *layout = "UNKNOWN";
+	const char *layout = UiLanguageText("未知", "UNKNOWN");
 	if (cartridge != NULL) {
 		if (cartridge->backend == CART_BACKEND_AUSAR) layout = "Ausar CHDR";
 		else if (cartridge->backend == CART_BACKEND_UNIVERSAL) layout = "UMMF + WLMI v2";
@@ -1456,7 +1528,16 @@ static void UiDrawKeyCap(volatile u16 *buffer, s16 x, s16 y, s16 width, s16 heig
 	UiFillRect(buffer, x, y, width, height, edge);
 	UiFillRect(buffer, x + 2, y + 2, width - 4, height - 4, fill);
 	LoadFont(0);
-	UiDrawUtf8(buffer, x + 5, y + 5, ALIGN_LEFT, label);
+	u16 unicode[16];
+	u8 length = Utf8ToUnicode(label, unicode, 16);
+	u16 text_w = MeasureTextWidth(unicode, length, font);
+	s16 tx = x + (width - (s16)text_w) / 2;
+	/* font.nftr 实际像素墨水集中在行 4..12（中心约第 8 行），据此精准垂直居中。 */
+	s16 ty = y + (height - 16) / 2;
+	DrawText((u8)tx, (u8)ty, ALIGN_LEFT, unicode, length, font, buffer, FALSE);
+	if (held && sUiDarkMode) {
+		UiTintTextRect(buffer, x + 2, y + 2, width - 4, height - 4, UI_COLOR_INK_DARK);
+	}
 }
 
 static void UiDrawControllerPage(volatile u16 *buffer, const UiToolView *view) {
@@ -1482,34 +1563,38 @@ static void UiDrawToggle(volatile u16 *buffer, s16 x, s16 y, BOOL enabled) {
 	UiFillCircle(buffer, x + 5, y + 5, 5, color);
 	UiFillCircle(buffer, x + 15, y + 5, 5, color);
 	UiFillRect(buffer, x + 5, y, 11, 11, color);
-	UiFillCircle(buffer, enabled ? x + 15 : x + 5, y + 5, 4, UI_COLOR_SURFACE);
+	UiFillCircle(buffer, enabled ? x + 15 : x + 5, y + 5, 4, UI_COLOR_COVER_WHITE);
 }
 
 static void UiDrawSettingsPage(volatile u16 *buffer, const UiToolView *view) {
-	static const char *chinese_labels[MENU_SETTINGS_COUNT] = { "操作音效", "切换动画", "循环选择", "记住上次游戏", "界面语言" };
-	static const char *english_labels[MENU_SETTINGS_COUNT] = { "SOUND EFFECTS", "MOVE ANIMATION", "WRAP AROUND", "RESUME LAST GAME", "LANGUAGE" };
-	static const u8 masks[MENU_SETTINGS_COUNT] = { MENU_SETTING_SOUND, MENU_SETTING_MOTION, MENU_SETTING_WRAP, MENU_SETTING_RESUME, MENU_SETTING_ENGLISH };
+	static const char *chinese_labels[MENU_SETTINGS_COUNT] = { "操作音效", "切换动画", "循环选择", "记住上次游戏", "界面语言", "界面主题" };
+	static const char *english_labels[MENU_SETTINGS_COUNT] = { "SOUND EFFECTS", "MOVE ANIMATION", "WRAP AROUND", "RESUME LAST GAME", "LANGUAGE", "THEME" };
+	static const u8 masks[MENU_SETTINGS_COUNT] = { MENU_SETTING_SOUND, MENU_SETTING_MOTION, MENU_SETTING_WRAP, MENU_SETTING_RESUME, MENU_SETTING_ENGLISH, MENU_SETTING_DARK };
 	UiDrawToolHeader(buffer, UiLanguageText("系统设置", "SYSTEM SETTINGS"), UI_COLOR_TEXT_DARK);
 	for (u8 row = 0; row < MENU_SETTINGS_COUNT; row++) {
-		s16 y = 40 + row * 20;
+		s16 y = 37 + row * 17;
 		if (view->row == row) {
-			UiFillRect(buffer, 10, y, SCREEN_WIDTH - 20, 19, UI_COLOR_SELECTION);
-			UiFillRect(buffer, 12, y + 2, SCREEN_WIDTH - 24, 15, UI_COLOR_SURFACE);
+			UiFillRect(buffer, 10, y, SCREEN_WIDTH - 20, 16, UI_COLOR_SELECTION);
+			UiFillRect(buffer, 12, y + 2, SCREEN_WIDTH - 24, 12, UI_COLOR_SURFACE);
 		}
 		LoadFont(0);
-		UiDrawUtf8(buffer, 20, y + 3, ALIGN_LEFT, UiLanguageText(chinese_labels[row], english_labels[row]));
-		if (row == MENU_SETTINGS_COUNT - 1)
-			UiDrawUtf8(buffer, 158, y + 3, ALIGN_LEFT, UiLanguageText("中文", "English"));
-		else
-			UiDrawToggle(buffer, 198, y + 4, (view->settings_flags & masks[row]) != 0);
+		UiDrawUtf8(buffer, 20, y, ALIGN_LEFT, UiLanguageText(chinese_labels[row], english_labels[row]));
+		if (row == 4) {
+			UiDrawUtf8(buffer, 21, y, ALIGN_RIGHT, UiLanguageText("中文", "English"));
+		} else if (row == 5) {
+			BOOL dark = (view->settings_flags & MENU_SETTING_DARK) != 0;
+			UiDrawUtf8(buffer, 21, y, ALIGN_RIGHT, dark ? UiLanguageText("基础黑", "Basic Black") : UiLanguageText("基础白", "Basic White"));
+		} else {
+			UiDrawToggle(buffer, 198, y + 2, (view->settings_flags & masks[row]) != 0);
+		}
 	}
 	UiDrawToolFooter(buffer, UiLanguageText("切换", "SET"));
 }
 
 static void UiDrawSleepPage(volatile u16 *buffer) {
-	UiClear(buffer, UI_COLOR_TEXT_DARK);
-	UiFillCircle(buffer, 120, 70, 24, UI_COLOR_DIVIDER);
-	UiFillCircle(buffer, 130, 62, 24, UI_COLOR_TEXT_DARK);
+	UiClear(buffer, UI_COLOR_SLEEP_BG);
+	UiFillCircle(buffer, 120, 70, 24, UI_COLOR_SLEEP_MOON);
+	UiFillCircle(buffer, 130, 62, 24, UI_COLOR_SLEEP_BG);
 	LoadFont(0);
 	UiDrawUtf8Light(buffer, 8, 108, ALIGN_CENTER, UiLanguageText("休眠模式", "SLEEP MODE"));
 	UiDrawUtf8Light(buffer, 8, 128, ALIGN_CENTER, UiLanguageText("A 休眠   B 返回", "A SLEEP   B BACK"));

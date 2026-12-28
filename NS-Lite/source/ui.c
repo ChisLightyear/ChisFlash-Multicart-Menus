@@ -9,12 +9,28 @@
 #include "chd_cover.h"
 
 const char GbaSimplifiedNsSignature[] = "SNSF";
+static BOOL sUiEnglish = TRUE;
+static BOOL sUiDarkMode;
+static BOOL sThemePaletteDirty = TRUE;
+
+void UiSetLanguage(BOOL english) {
+	sUiEnglish = english ? TRUE : FALSE;
+}
+
+BOOL UiIsEnglish(void) {
+	return sUiEnglish;
+}
+
+const char *UiLanguageText(const char *chinese, const char *english) {
+	return sUiEnglish ? english : chinese;
+}
 
 #define UI_PAGE_0 ((volatile u16 *)AGB_VRAM)
 #define UI_PAGE_1 ((volatile u16 *)((u8 *)AGB_VRAM + 0xA000))
 
 #define UI_COLOR_BACKGROUND 0
-#define UI_COLOR_SURFACE 1
+/* 调色板索引 1 硬编码为封面纯白像素，严禁随主题变动。 */
+#define UI_COLOR_COVER_WHITE 1
 #define UI_COLOR_DIVIDER 2
 #define UI_COLOR_SHADOW 3
 #define UI_COLOR_SELECTION 4
@@ -22,8 +38,14 @@ const char GbaSimplifiedNsSignature[] = "SNSF";
 #define UI_COLOR_BUSY 6
 #define UI_COLOR_ERROR 7
 #define UI_COLOR_CARD_FIRST 16
+#define UI_COLOR_SURFACE 24
+#define UI_COLOR_INK_DARK 27
 #define UI_COLOR_TEXT_LIGHT 244
 #define UI_COLOR_TEXT_DARK 254
+
+BOOL UiIsDarkMode(void) {
+	return sUiDarkMode;
+}
 
 #define UI_CARD_WIDTH 56
 #define UI_CARD_HEIGHT 56
@@ -428,14 +450,58 @@ IWRAM_CODE ARM_CODE static void UiDrawCard(volatile u16 *buffer, s16 x, u16 item
 			card_x + card_width / 2,
 			card_y + 17 + expansion,
 			item_index + 1,
-			light_text ? UI_COLOR_TEXT_LIGHT : UI_COLOR_TEXT_DARK
+			light_text ? UI_COLOR_TEXT_LIGHT : UI_COLOR_INK_DARK
 		);
 	}
 
 }
 
+/* 与完整 NS 菜单一致的真实 Switch「基础白 / 基础黑」配色，不触碰索引 1 与封面区间 32..239。 */
+static void UiApplyThemePalette(BOOL dark) {
+	BG_PALETTE[UI_COLOR_COVER_WHITE] = RGB555(0xFF, 0xFF, 0xFF);
+	BG_PALETTE[UI_COLOR_INK_DARK] = RGB555(0x18, 0x1A, 0x1E);
+	if (dark) {
+		BG_PALETTE[UI_COLOR_BACKGROUND] = RGB555(0x28, 0x28, 0x28);
+		BG_PALETTE[UI_COLOR_SURFACE] = RGB555(0x40, 0x40, 0x40);
+		BG_PALETTE[UI_COLOR_DIVIDER] = RGB555(0x58, 0x58, 0x58);
+		BG_PALETTE[UI_COLOR_SHADOW] = RGB555(0x18, 0x18, 0x18);
+		BG_PALETTE[UI_COLOR_SELECTION] = RGB555(0x18, 0xE8, 0xD8);
+		BG_PALETTE[UI_COLOR_READY] = RGB555(0x48, 0xC8, 0x78);
+		BG_PALETTE[UI_COLOR_BUSY] = RGB555(0xF0, 0xC0, 0x48);
+		BG_PALETTE[UI_COLOR_ERROR] = RGB555(0xF8, 0x58, 0x68);
+		BG_PALETTE[250] = RGB555(0x88, 0x8C, 0x94);
+		BG_PALETTE[251] = RGB555(0xA8, 0xAC, 0xB4);
+		BG_PALETTE[252] = RGB555(0xC8, 0xCC, 0xD2);
+		BG_PALETTE[253] = RGB555(0xE4, 0xE6, 0xEA);
+		BG_PALETTE[254] = RGB555(0xF8, 0xF8, 0xFA);
+		BG_PALETTE[255] = RGB555(0x28, 0x28, 0x28);
+	} else {
+		BG_PALETTE[UI_COLOR_BACKGROUND] = RGB555(0xF7, 0xF8, 0xFA);
+		BG_PALETTE[UI_COLOR_SURFACE] = RGB555(0xFF, 0xFF, 0xFF);
+		BG_PALETTE[UI_COLOR_DIVIDER] = RGB555(0xD8, 0xDB, 0xE0);
+		BG_PALETTE[UI_COLOR_SHADOW] = RGB555(0xD9, 0xDC, 0xE2);
+		BG_PALETTE[UI_COLOR_SELECTION] = RGB555(0x18, 0x9A, 0xD3);
+		BG_PALETTE[UI_COLOR_READY] = RGB555(0x42, 0xA9, 0x6B);
+		BG_PALETTE[UI_COLOR_BUSY] = RGB555(0xE3, 0xB3, 0x41);
+		BG_PALETTE[UI_COLOR_ERROR] = RGB555(0xE7, 0x4C, 0x5B);
+		BG_PALETTE[250] = RGB555(0x62, 0x66, 0x6D);
+		BG_PALETTE[251] = RGB555(0x4B, 0x4F, 0x56);
+		BG_PALETTE[252] = RGB555(0x35, 0x38, 0x3E);
+		BG_PALETTE[253] = RGB555(0x23, 0x25, 0x29);
+		BG_PALETTE[254] = RGB555(0x18, 0x1A, 0x1E);
+		BG_PALETTE[255] = RGB555(0xF7, 0xF8, 0xFA);
+	}
+}
+
+void UiSetDarkMode(BOOL dark) {
+	sUiDarkMode = dark ? TRUE : FALSE;
+	sThemePaletteDirty = TRUE;
+}
+
 void UiInitialize(void) {
 	SetMode(MODE_4 | BG2_ENABLE);
+	/* 默认语言与完整 NS 菜单及原空状态区行为保持一致。 */
+	sUiEnglish = TRUE;
 	sCoverPack = NULL;
 	sCoverPackSize = 0;
 	memset(&sCoverHeader, 0, sizeof(sCoverHeader));
@@ -447,14 +513,8 @@ void UiInitialize(void) {
         for (unsigned i = 32; i < 212; i++) BG_PALETTE[i] = cover_rgb555(i);
     }
 
-	BG_PALETTE[UI_COLOR_BACKGROUND] = RGB555(0xF7, 0xF8, 0xFA);
-	BG_PALETTE[UI_COLOR_SURFACE] = RGB555(0xFF, 0xFF, 0xFF);
-	BG_PALETTE[UI_COLOR_DIVIDER] = RGB555(0xD8, 0xDB, 0xE0);
-	BG_PALETTE[UI_COLOR_SHADOW] = RGB555(0xD9, 0xDC, 0xE2);
-	BG_PALETTE[UI_COLOR_SELECTION] = RGB555(0x18, 0x9A, 0xD3);
-	BG_PALETTE[UI_COLOR_READY] = RGB555(0x42, 0xA9, 0x6B);
-	BG_PALETTE[UI_COLOR_BUSY] = RGB555(0xE3, 0xB3, 0x41);
-	BG_PALETTE[UI_COLOR_ERROR] = RGB555(0xE7, 0x4C, 0x5B);
+	UiApplyThemePalette(sUiDarkMode);
+	sThemePaletteDirty = FALSE;
 
 	BG_PALETTE[UI_COLOR_CARD_FIRST + 0] = RGB555(0xE7, 0x4C, 0x5B);
 	BG_PALETTE[UI_COLOR_CARD_FIRST + 1] = RGB555(0xF0, 0x8C, 0x46);
@@ -465,12 +525,6 @@ void UiInitialize(void) {
 	BG_PALETTE[UI_COLOR_CARD_FIRST + 6] = RGB555(0x8A, 0x5C, 0xC8);
 
 	for (u8 i = 240; i <= 244; i++) BG_PALETTE[i] = RGB555(0xFF, 0xFF, 0xFF);
-	BG_PALETTE[250] = RGB555(0x62, 0x66, 0x6D);
-	BG_PALETTE[251] = RGB555(0x4B, 0x4F, 0x56);
-	BG_PALETTE[252] = RGB555(0x35, 0x38, 0x3E);
-	BG_PALETTE[253] = RGB555(0x23, 0x25, 0x29);
-	BG_PALETTE[254] = RGB555(0x18, 0x1A, 0x1E);
-	BG_PALETTE[255] = RGB555(0xF7, 0xF8, 0xFA);
 
 	CoverTailTrailer trailer;
 	memcpy(&trailer, UI_COVER_ROM_BASE + UI_COVER_TAIL_TRAILER_OFFSET, sizeof(trailer));
@@ -537,6 +591,7 @@ IWRAM_CODE ARM_CODE void UiRenderMenu(const UiMenuView *view) {
 	AsciiToUnicode(position_ascii, position_unicode);
 	DrawText(10, 7, ALIGN_RIGHT, position_unicode, strlen(position_ascii), font, buffer, FALSE);
 
+	s16 save_right = 11;
 	if (view->roms_total > 0) {
 		ItemConfig selected_item;
 		memcpy(
@@ -628,18 +683,22 @@ IWRAM_CODE ARM_CODE void UiRenderMenu(const UiMenuView *view) {
 		char save_ascii[32];
 		u16 save_unicode[16] = { 0 };
 		if (selected_item.save_type == SRAM_NONE) {
-			snprintf(save_ascii, sizeof(save_ascii), "无存档");
+			snprintf(save_ascii, sizeof(save_ascii), "%s", UiLanguageText("无存档", "NO SAVE"));
 		} else {
-			snprintf(save_ascii, sizeof(save_ascii), "存档 %02u", (unsigned int)selected_item.save_index + 1);
+			snprintf(save_ascii, sizeof(save_ascii), UiLanguageText("存档 %02u", "SAVE %02u"), (unsigned int)selected_item.save_index + 1);
 		}
 		u8 save_length = Utf8ToUnicode(save_ascii, save_unicode, 16);
 		LoadFont(0);
+		save_right = 11 + (s16)MeasureTextWidth(save_unicode, save_length, font);
 		DrawText(11, 139, ALIGN_LEFT, save_unicode, save_length, font, buffer, FALSE);
 	} else {
 		if (view->status_tone == UI_STATUS_ERROR && view->status_text != NULL && view->status_length > 0) {
 			DrawText(11, 27, ALIGN_LEFT, (u16 *)view->status_text, view->status_length, font, buffer, FALSE);
 		} else {
-			DrawText(11, 27, ALIGN_LEFT, view->empty_english ? u"NO GAMES" : u"暂无游戏", view->empty_english ? 8 : 4, font, buffer, FALSE);
+			const char *empty_text = (view->empty_english || sUiEnglish) ? "NO GAMES" : "暂无游戏";
+			u16 empty_unicode[16] = { 0 };
+			u8 empty_len = Utf8ToUnicode(empty_text, empty_unicode, 16);
+			DrawText(11, 27, ALIGN_LEFT, empty_unicode, empty_len, font, buffer, FALSE);
 		}
 	}
 
@@ -647,6 +706,26 @@ IWRAM_CODE ARM_CODE void UiRenderMenu(const UiMenuView *view) {
 	if (view->status_tone == UI_STATUS_BUSY) tone_color = UI_COLOR_BUSY;
 	if (view->status_tone == UI_STATUS_ERROR) tone_color = UI_COLOR_ERROR;
 	UiFillRect(buffer, 225, 141, 4, 4, tone_color);
+	/* 仅在正常就绪态且左右底栏文字间留有安全间距时绘制中部提示，彻底避免撞字重叠。 */
+	s16 status_left = SCREEN_WIDTH - 17;
+	if (view->status_text != NULL && view->status_length > 0) {
+		LoadFont(0);
+		status_left = SCREEN_WIDTH - 17 - (s16)MeasureTextWidth((u16 *)view->status_text, view->status_length, font);
+	}
+	if (view->roms_total > 0 && view->status_tone == UI_STATUS_NORMAL) {
+		const char *hint = sUiEnglish
+			? (sUiDarkMode ? "L:CN R:LIGHT" : "L:CN R:DARK")
+			: (sUiDarkMode ? "L英 R浅色" : "L英 R深色");
+		u16 hint_unicode[20] = { 0 };
+		u8 hint_len = Utf8ToUnicode(hint, hint_unicode, 20);
+		LoadFont(0);
+		u16 hint_w = MeasureTextWidth(hint_unicode, hint_len, font);
+		s16 hint_x = 100 - (s16)hint_w / 2;
+		if (hint_x < save_right + 4) hint_x = save_right + 4;
+		if (hint_x + (s16)hint_w + 4 <= status_left) {
+			DrawText((u8)hint_x, 139, ALIGN_LEFT, hint_unicode, hint_len, font, buffer, FALSE);
+		}
+	}
 	if (view->status_text != NULL && view->status_length > 0) {
 		LoadFont(0);
 		DrawText(17, 139, ALIGN_RIGHT, (u16 *)view->status_text, view->status_length, font, buffer, FALSE);
@@ -655,4 +734,8 @@ IWRAM_CODE ARM_CODE void UiRenderMenu(const UiMenuView *view) {
 
 void UiPresent(void) {
 	REG_DISPCNT ^= 0x0010;
+	if (sThemePaletteDirty) {
+		UiApplyThemePalette(sUiDarkMode);
+		sThemePaletteDirty = FALSE;
+	}
 }

@@ -115,6 +115,7 @@ static void LoadFlashStatusOrDefaults(u16 roms_total) {
 		sFlashStatus.settings_flags = MENU_SETTINGS_DEFAULT;
 	}
 	UiSetLanguage((sFlashStatus.settings_flags & MENU_SETTING_ENGLISH) != 0);
+	UiSetDarkMode((sFlashStatus.settings_flags & MENU_SETTING_DARK) != 0);
 }
 
 static void MenuEnterSleep(void) {
@@ -127,6 +128,15 @@ static void MenuEnterSleep(void) {
 	irqDisable(IRQ_KEYPAD);
 	REG_KEYCNT = 0;
 	REG_DISPCNT &= ~0x0080;
+	/* 同步按住状态并清零挂起事件，防止唤醒键 START 误触发菜单操作。 */
+	u16 ime = REG_IME;
+	REG_IME = 0;
+	sInputHeld = (~REG_KEYINPUT) & MENU_ALL_KEYS;
+	sInputPressed = 0;
+	sNavigationEvents = 0;
+	sNavigationRepeatEvents = 0;
+	sNavigationRepeatTimer = 0;
+	REG_IME = ime;
 	AudioInitialize();
 }
 
@@ -474,9 +484,10 @@ int main(void) {
 					PlayNavigationSound((navigation_repeat_event & KEY_DOWN) != 0);
 					redraw = TRUE;
 				} else if ((key_event & KEY_A) || (navigation_event & (KEY_LEFT | KEY_RIGHT))) {
-					static const u8 setting_masks[MENU_SETTINGS_COUNT] = { MENU_SETTING_SOUND, MENU_SETTING_MOTION, MENU_SETTING_WRAP, MENU_SETTING_RESUME, MENU_SETTING_ENGLISH };
+					static const u8 setting_masks[MENU_SETTINGS_COUNT] = { MENU_SETTING_SOUND, MENU_SETTING_MOTION, MENU_SETTING_WRAP, MENU_SETTING_RESUME, MENU_SETTING_ENGLISH, MENU_SETTING_DARK };
 					sFlashStatus.settings_flags ^= setting_masks[settings_row];
 					UiSetLanguage((sFlashStatus.settings_flags & MENU_SETTING_ENGLISH) != 0);
+					UiSetDarkMode((sFlashStatus.settings_flags & MENU_SETTING_DARK) != 0);
 					settings_dirty = TRUE;
 					AudioSetEnabled((sFlashStatus.settings_flags & MENU_SETTING_SOUND) != 0);
 					AudioPlay(UI_SOUND_CONFIRM);
@@ -591,6 +602,19 @@ int main(void) {
 			AudioPlay(UI_SOUND_BACK);
 			UiFeedbackStart(&feedback, UI_FEEDBACK_BACK, 0);
 			pending_action = MENU_ACTION_RESET;
+			redraw = TRUE;
+			continue;
+		}
+
+		/* 主界面同时按 L + R 可一键切换基础白 / 基础黑并持久化到 NOR。 */
+		if (((kHeld & (KEY_L | KEY_R)) == (KEY_L | KEY_R)) && ((key_event & (KEY_L | KEY_R)) != 0)) {
+			sFlashStatus.settings_flags ^= MENU_SETTING_DARK;
+			UiSetDarkMode((sFlashStatus.settings_flags & MENU_SETTING_DARK) != 0);
+			AudioShutdown();
+			FlashStoreStatus(sFlashStatus);
+			AudioInitialize();
+			AudioSetEnabled((sFlashStatus.settings_flags & MENU_SETTING_SOUND) != 0);
+			AudioPlay(UI_SOUND_CONFIRM);
 			redraw = TRUE;
 			continue;
 		}
